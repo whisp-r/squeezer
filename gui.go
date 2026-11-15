@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/gen2brain/beeep"
 	"github.com/rodrigocfd/windigo/co"
@@ -18,6 +17,8 @@ import (
 	"github.com/rodrigocfd/windigo/win"
 	"github.com/rodrigocfd/windigo/x/cosh"
 	"github.com/rodrigocfd/windigo/x/winsh"
+
+	"github.com/dustin/go-humanize"
 )
 
 // SUPPORTED EXTENSIONS
@@ -92,15 +93,18 @@ func (p sizePresets) Labels() []string {
 var videoSizePresets = sizePresets{
 	{"2 MB", 2 << 20},
 	{"4 MB", 4 << 20},
+	{"7 MB", 7 << 20},
 	{"9 MB", 9 << 20},
 	{"14 MB", 14 << 20},
-	{"20 MB", 20 << 20},
-	{"50 MB", 50 << 20},
-	{"100 MB", 100 << 20},
-	{"250 MB", 250 << 20},
+	{"19 MB", 19 << 20},
+	{"29 MB", 29 << 20},
+	{"80 MB", 80 << 20},
+	{"95 MB", 95 << 20},
 }
 
 var imageSizePresets = sizePresets{
+	{"1 KB", 1 << 10},
+	{"5 KB", 5 << 10},
 	{"10 KB", 10 << 10},
 	{"25 KB", 25 << 10},
 	{"50 KB", 50 << 10},
@@ -117,15 +121,14 @@ var imageSizePresets = sizePresets{
 type MainWindow struct {
 	main *ui.Main
 
-	lstView    *ui.ListView
-	lstPaths   []string
-	lstSortCol int
-	lstSortAsc bool
+	listView    *ui.ListView
+	listPaths   []string
+	listSortCol int
+	listSortAsc bool
 
 	btnAddFiles  *ui.Button
 	btnRemoveSel *ui.Button
 	btnRemoveAll *ui.Button
-	// btnSort      *ui.Button
 
 	verticalSep *ui.Static
 
@@ -148,46 +151,28 @@ type MainWindow struct {
 }
 
 func (me *MainWindow) AddPath(path string) {
-	if !slices.Contains(me.lstPaths, path) {
-		me.lstPaths = append(me.lstPaths, path)
+	if !slices.Contains(me.listPaths, path) {
+		me.listPaths = append(me.listPaths, path)
 	}
 }
 
-func (me *MainWindow) SyncLstViewPaths() {
-	formatSize := func(bytes int64) string {
-		switch {
-		case bytes >= 1<<30:
-			return fmt.Sprintf("%.2f GB", float64(bytes)/(1<<30))
-		case bytes >= 1<<20:
-			return fmt.Sprintf("%.1f MB", float64(bytes)/(1<<20))
-		case bytes >= 1<<10:
-			return fmt.Sprintf("%.0f KB", float64(bytes)/(1<<10))
-		default:
-			return fmt.Sprintf("%d B", bytes)
+func (me *MainWindow) RefreshListView() {
+	formatSize := func(size int64) string {
+		if size < 0 {
+			return "?"
 		}
+		return humanize.IBytes(uint64(size))
 	}
 
-	me.lstView.DeleteAllItems()
+	me.listView.DeleteAllItems()
 
-	for _, path := range me.lstPaths {
-		size := "?"
-		info, err := os.Stat(path)
-		if err != nil {
-			return
-		}
-		size = formatSize(info.Size())
-		me.lstView.AddItem(size, filepath.Base(path), path)
+	for _, path := range me.listPaths {
+		info, _ := os.Stat(path)
+		me.listView.AddItem(formatSize(info.Size()), filepath.Base(path), path)
 	}
 }
 
 func (me *MainWindow) Events() {
-	preWarmCache := func() {
-		go getFFmpeg()
-		go getFFprobe()
-		go getExiftool()
-		go getCaesiumclt()
-	}
-
 	me.main.On().WmCreate(func(_ ui.WmCreate) int {
 		if isContextMenuRegistered() {
 			me.chkRegistry.SetCheck(true)
@@ -198,66 +183,59 @@ func (me *MainWindow) Events() {
 			me.AddPath(path)
 		}
 
-		preWarmCache()
+		// pre-warm cache
+		go getFFmpeg()
+		go getFFprobe()
+		go getExiftool()
+		go getCaesiumclt()
 
 		return 0
 	})
 
-	me.lstSortCol = -1
-	me.lstSortAsc = true
-	me.lstView.On().LvnColumnClick(func(p *win.NMLISTVIEW) {
-		setSortArrow := func(col int, ascending bool) {
-			for i := range me.lstView.Cols() {
-				var fmtFlag co.HDF = co.HDF_LEFT
-				if i == col {
-					if ascending {
-						fmtFlag = co.HDF_SORTUP
-					} else {
-						fmtFlag = co.HDF_SORTDOWN
-					}
-				}
-
-				lvc := win.LVCOLUMN{
-					Mask: co.LVCF_FMT,
-					Fmt:  co.LVCFMT_C(fmtFlag),
-				}
-
-				me.lstView.Hwnd().SendMessage(
-					co.LVM_SETCOLUMN,
-					win.WPARAM(i),
-					win.LPARAM(unsafe.Pointer(&lvc)),
-				)
-			}
-		}
+	me.listView.On().LvnColumnClick(func(p *win.NMLISTVIEW) {
 		col := int(p.ISubItem)
 
-		if me.lstSortCol == col {
-			me.lstSortAsc = !me.lstSortAsc
+		if me.listSortCol == col {
+			me.listSortAsc = !me.listSortAsc
 		} else {
-			me.lstSortCol = col
-			me.lstSortAsc = true
+			me.listSortCol = col
+			me.listSortAsc = true
 		}
 
-		slices.SortFunc(me.lstPaths, func(a, b string) int {
+		const (
+			sizeCol = iota
+			nameCol
+			pathCol
+		)
+
+		slices.SortFunc(me.listPaths, func(a, b string) int {
 			var cmp int
 			switch col {
-			case 0: // size
+			case sizeCol: // size
 				ai, _ := os.Stat(a)
 				bi, _ := os.Stat(b)
 				cmp = int(ai.Size() - bi.Size())
-			case 1: // name
+			case nameCol: // name
 				cmp = strings.Compare(strings.ToLower(filepath.Base(a)), strings.ToLower(filepath.Base(b)))
-			case 2: // path
+			case pathCol: // path
 				cmp = strings.Compare(strings.ToLower(a), strings.ToLower(b))
 			}
-			if !me.lstSortAsc {
+
+			if !me.listSortAsc {
 				cmp = -cmp
 			}
+
 			return cmp
 		})
 
-		me.SyncLstViewPaths()
-		setSortArrow(col, me.lstSortAsc)
+		me.RefreshListView()
+
+		if me.listSortAsc {
+			me.listView.Col(col).SetSortArrow(co.HDF_SORTUP)
+		} else {
+			me.listView.Col(col).SetSortArrow(co.HDF_SORTDOWN)
+		}
+
 	})
 
 	me.chkRegistry.On().BnClicked(func() {
@@ -279,7 +257,7 @@ func (me *MainWindow) Events() {
 
 	me.btnAddFiles.On().BnClicked(func() {
 		// https://github.com/rodrigocfd/windigo#component-object-model-com
-		// This function is slight modification from the windigo example from the github README
+		// This function is slight modification from the windigo example from the github readme
 		// Modified to handle multiple files
 		_, _ = win.CoInitializeEx(co.COINIT_APARTMENTTHREADED | co.COINIT_DISABLE_OLE1DDE)
 		defer win.CoUninitialize()
@@ -313,37 +291,35 @@ func (me *MainWindow) Events() {
 				p, _ := item.GetDisplayName(cosh.SIGDN_FILESYSPATH)
 				me.AddPath(p)
 			}
-			me.SyncLstViewPaths()
+			me.RefreshListView()
 		}
 	})
 
 	me.btnRemoveSel.On().BnClicked(func() {
 		var kept []string
-		for i := range me.lstView.ItemCount() {
-			if !me.lstView.Item(i).IsSelected() {
-				kept = append(kept, me.lstPaths[i])
+		for i := range me.listView.ItemCount() {
+			if !me.listView.Item(i).IsSelected() {
+				kept = append(kept, me.listPaths[i])
 			}
 		}
-		me.lstPaths = kept
-		me.SyncLstViewPaths()
+
+		me.listPaths = kept
+		me.RefreshListView()
 	})
 
 	me.btnRemoveAll.On().BnClicked(func() {
-		me.lstPaths = nil
-		me.SyncLstViewPaths()
+		me.listPaths = nil
+		me.RefreshListView()
 	})
 
 	confirmDlg := func(validPaths, invalidPaths []string, sentence string) bool {
 		main := fmt.Sprintf("%s %d file(s)?", sentence, len(validPaths))
 
 		var content string
-
 		if len(invalidPaths) > 0 {
-			content += fmt.Sprintf("Skipping (%d):\n%s\n\n",
-				len(invalidPaths), strings.Join(invalidPaths, "\n"))
+			content += fmt.Sprintf("Skipping (%d):\n%s\n\n", len(invalidPaths), strings.Join(invalidPaths, "\n"))
 		}
-		content += fmt.Sprintf("Processing below files (%d):\n%s",
-			len(validPaths), strings.Join(validPaths, "\n"))
+		content += fmt.Sprintf("Processing below files (%d):\n%s", len(validPaths), strings.Join(validPaths, "\n"))
 
 		result, _ := win.TaskDialogIndirect(&win.TASKDIALOGCONFIG{
 			HwndParent:      me.main.Hwnd(),
@@ -360,7 +336,7 @@ func (me *MainWindow) Events() {
 
 	runTaskOnCurrentPaths := func(match func(fileExtSup) bool, task func(string) error) {
 		var validPaths, invalidPaths []string
-		for _, path := range me.lstPaths {
+		for _, path := range me.listPaths {
 			if match(extInfo(path)) {
 				validPaths = append(validPaths, path)
 			} else {
@@ -371,6 +347,7 @@ func (me *MainWindow) Events() {
 			me.main.Hwnd().MessageBox("No valid paths for the selected action\ninside the list.", "Process", co.MB_ICONINFORMATION)
 			return
 		}
+
 		if ok := confirmDlg(validPaths, invalidPaths, "Run process?"); ok == false {
 			return
 		}
@@ -401,25 +378,22 @@ func (me *MainWindow) Events() {
 		// UI updates
 		go func() {
 			defer me.main.UiThread(func() { me.main.Hwnd().EnableWindow(true) })
+
 			me.main.UiThread(func() { me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Processing: 0 out of %d", total)) })
+
 			for i := range total {
 				<-done
-				me.main.UiThread(func() {
-					me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Processing: %d out of %d", i+1, total))
-				})
+
+				me.main.UiThread(func() { me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Processing: %d out of %d", i+1, total)) })
 			}
+
+			beeep.Notify("Finished processing", fmt.Sprintf("%d files at %s", total, time.Now().Format("2006-01-02 15:04:05")), notifIcon)
+
 			me.main.UiThread(func() {
-				me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Finished processing (%d files) at %s", total, time.Now().Format("2006-01-02 15:04:05")))
-
 				if len(failed) > 0 {
-					msg := fmt.Sprintf("Failed on %d file(s):\n%s", len(failed), strings.Join(failed, "\n"))
-					me.main.Hwnd().MessageBox(msg, "Process", co.MB_ICONWARNING)
-				} else {
-					// beeep spawns a helper process synchronously, which
-					// blocks the UI thread long enough for Windows to kill it as hung
-					go beeep.Notify("Finished processing", fmt.Sprintf("%d files at %s", total, time.Now().Format("2006-01-02 15:04:05")), notifIcon)
+					me.main.Hwnd().MessageBox(fmt.Sprintf("Failed on %d file(s):\n%s", len(failed), strings.Join(failed, "\n")), "Process", co.MB_ICONWARNING)
 				}
-
+				me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Finished processing (%d files) at %s", total, time.Now().Format("2006-01-02 15:04:05")))
 			})
 		}()
 	}
@@ -464,13 +438,11 @@ func (me *MainWindow) Events() {
 	})
 }
 
-func (me *MainWindow) OnIncomingIPC(ipc *IPC) {
+func (me *MainWindow) StartIPCHook(ipc *IPC) {
 	go func() {
 		for path := range ipc.Incoming() {
 			me.AddPath(path)
-			me.main.UiThread(func() {
-				me.SyncLstViewPaths()
-			})
+			me.main.UiThread(func() { me.RefreshListView() })
 		}
 	}()
 }
@@ -482,7 +454,7 @@ func NewMainWindow() *MainWindow {
 		Style(co.WS_OVERLAPPEDWINDOW).
 		ClassIconId(101))
 
-	lstView := ui.NewListView(wnd, ui.OptsListView().
+	listView := ui.NewListView(wnd, ui.OptsListView().
 		Position(ui.Dpi(10, 10)).Size(ui.Dpi(700, 330)).
 		Layout(ui.LAY_RESIZE_RESIZE).
 		CtrlStyle(co.LVS_REPORT|co.LVS_SHOWSELALWAYS).
@@ -491,9 +463,9 @@ func NewMainWindow() *MainWindow {
 		Column("Name", ui.DpiX(220)).
 		Column("Path", ui.DpiX(400)))
 
-	var lstPath []string = nil
-	lstSortCol := -1
-	lstSortAsc := true
+	var listPaths []string = nil
+	var listSortCol int = -1
+	var listSortAsc bool = true
 
 	// Left column — file management
 	btnAddFiles := ui.NewButton(wnd, ui.OptsButton().
@@ -510,11 +482,6 @@ func NewMainWindow() *MainWindow {
 		Text("Remove All").
 		Position(ui.Dpi(10, 430)).Width(130).
 		Layout(ui.LAY_HOLD_MOVE))
-
-	// btnSort := ui.NewButton(wnd, ui.OptsButton().
-	// 	Text("Sort by Name").
-	// 	Position(ui.Dpi(10, 465)).Width(130).
-	// 	Layout(ui.LAY_HOLD_MOVE))
 
 	// vertical separator between columns
 	verticalSep := ui.NewStatic(wnd, ui.OptsStatic().
@@ -601,10 +568,10 @@ func NewMainWindow() *MainWindow {
 
 	me := &MainWindow{
 		wnd,
-		lstView,
-		lstPath,
-		lstSortCol,
-		lstSortAsc,
+		listView,
+		listPaths,
+		listSortCol,
+		listSortAsc,
 		btnAddFiles,
 		btnRemoveSel,
 		btnRemoveAll,

@@ -70,7 +70,7 @@ func main() {
 		}
 
 		mainWindow.Events()
-		mainWindow.OnIncomingIPC(ipc)
+		mainWindow.StartIPCHook(ipc)
 		mainWindow.main.RunAsMain()
 	}
 }
