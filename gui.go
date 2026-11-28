@@ -180,14 +180,6 @@ func (me *MainWindow) RefreshListView() {
 	}
 }
 
-func (me *MainWindow) popupError(text string) {
-
-}
-
-func (me *MainWindow) popupInfo(text string) {
-
-}
-
 func (me *MainWindow) Events(ipc *IPC) {
 	me.main.On().WmCreate(func(_ ui.WmCreate) int {
 		if isContextMenuRegistered() {
