@@ -1,7 +1,8 @@
 # Squeezer - Video Compression and Metadata Removal Utility App
 
-<img width="721" height="570" alt="squeezer ui showcase" src="https://github.com/user-attachments/assets/d45ba7f1-f626-447d-b4ff-30550081f6dc" />
-
+<p align="center">
+   <img width="721" height="570" alt="squeezer ui showcase" src="https://github.com/user-attachments/assets/d45ba7f1-f626-447d-b4ff-30550081f6dc" />
+</p>
 
 Windows desktop application that compresses videos to a selected file-size limit using FFmpeg.
 
