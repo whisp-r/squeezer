@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/dustin/go-humanize v1.1.0
+	github.com/gen2brain/beeep v0.11.2
 	github.com/otiai10/copy v1.14.1
 	github.com/rodrigocfd/windigo v0.2.7
 	golang.org/x/sys v0.48.0
@@ -13,7 +14,6 @@ require (
 require (
 	git.sr.ht/~jackmordaunt/go-toast v1.1.2 // indirect
 	github.com/esiqveland/notify v0.14.0 // indirect
-	github.com/gen2brain/beeep v0.11.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/jackmordaunt/icns/v3 v3.0.1 // indirect
