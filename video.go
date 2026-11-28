@@ -20,7 +20,7 @@ func getVideoDuration(ffprobe, path string) (float64, error) {
 	args := []string{
 		"-v", "error",
 		"-select_streams", "v:0",
-		"-show_entries", "format=duration:stream=duration",
+		"-show_entries", "format=duration",
 		"-of", "default=noprint_wrappers=1:nokey=1",
 		path,
 	}
@@ -110,8 +110,8 @@ func compressVideoToTargetSize(path string, targetBytes uint64, quality string, 
 		return errors.New("already under target size")
 	}
 
-	// 5% headroom for container overhead so output never exceeds targetBytes
-	totalKbps := int(float64(targetBytes) * 8 * 0.95 / 1000 / duration)
+	// 10% headroom for container overhead so output never exceeds targetBytes
+	totalKbps := int(float64(targetBytes) * 8 * 0.90 / 1000 / duration)
 	audioKbps := 128
 	if totalKbps < 250 {
 		audioKbps = 64
