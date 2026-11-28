@@ -180,6 +180,14 @@ func (me *MainWindow) RefreshListView() {
 	}
 }
 
+func (me *MainWindow) popupError(text string) {
+
+}
+
+func (me *MainWindow) popupInfo(text string) {
+
+}
+
 func (me *MainWindow) Events(ipc *IPC) {
 	me.main.On().WmCreate(func(_ ui.WmCreate) int {
 		if isContextMenuRegistered() {
@@ -336,7 +344,7 @@ func (me *MainWindow) Events(ipc *IPC) {
 		if len(invalidPaths) > 0 {
 			content += fmt.Sprintf("Skipping (%d):\n%s\n\n", len(invalidPaths), strings.Join(invalidPaths, "\n"))
 		}
-		content += fmt.Sprintf("Processing below files (%d):\n%s", len(validPaths), strings.Join(validPaths, "\n"))
+		content += fmt.Sprintf(sentence+" below files (%d):\n%s", len(validPaths), strings.Join(validPaths, "\n"))
 
 		result, _ := win.TaskDialogIndirect(&win.TASKDIALOGCONFIG{
 			HwndParent:      me.main.Hwnd(),
@@ -351,7 +359,7 @@ func (me *MainWindow) Events(ipc *IPC) {
 		return result == co.ID_YES
 	}
 
-	runTaskOnCurrentPaths := func(match func(fileExtSup) bool, task func(string) error) {
+	runTaskOnCurrentPaths := func(match func(fileExtSup) bool, task func(string) error, actionTxt string) {
 		var validPaths, invalidPaths []string
 		for _, path := range me.listPaths {
 			if match(extInfo(path)) {
@@ -361,11 +369,11 @@ func (me *MainWindow) Events(ipc *IPC) {
 			}
 		}
 		if len(validPaths) == 0 {
-			me.main.Hwnd().MessageBox("No valid paths for the selected action\ninside the list.", "Process", co.MB_ICONINFORMATION)
+			me.main.Hwnd().MessageBox("No valid paths for "+actionTxt+"\ninside the list.", actionTxt, co.MB_ICONINFORMATION)
 			return
 		}
 
-		if ok := confirmDlg(validPaths, invalidPaths, "Run process?"); ok == false {
+		if ok := confirmDlg(validPaths, invalidPaths, actionTxt); ok == false {
 			return
 		}
 
@@ -396,21 +404,23 @@ func (me *MainWindow) Events(ipc *IPC) {
 		go func() {
 			defer me.main.UiThread(func() { me.main.Hwnd().EnableWindow(true) })
 
-			me.main.UiThread(func() { me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Processing: 0 out of %d", total)) })
+			me.main.UiThread(func() { me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - "+actionTxt+": 0 out of %d", total)) })
 
 			for i := range total {
 				<-done
 
-				me.main.UiThread(func() { me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Processing: %d out of %d", i+1, total)) })
+				me.main.UiThread(func() {
+					me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - "+actionTxt+": %d out of %d", i+1, total))
+				})
 			}
 
-			beeep.Notify("Finished processing", fmt.Sprintf("%d files at %s", total, time.Now().Format("2006-01-02 15:04:05")), notifIcon)
+			beeep.Notify("Finished "+actionTxt+"", fmt.Sprintf("%d files at %s", total, time.Now().Format("2006-01-02 15:04:05")), notifIcon)
 
 			me.main.UiThread(func() {
 				if len(failed) > 0 {
 					me.main.Hwnd().MessageBox(fmt.Sprintf("Failed on %d file(s):\n%s", len(failed), strings.Join(failed, "\n")), "Process", co.MB_ICONWARNING)
 				}
-				me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Finished processing (%d files) at %s", total, time.Now().Format("2006-01-02 15:04:05")))
+				me.main.Hwnd().SetWindowText(fmt.Sprintf("Squeezer - Finished "+actionTxt+" (%d files) at %s", total, time.Now().Format("2006-01-02 15:04:05")))
 			})
 		}()
 	}
@@ -420,6 +430,7 @@ func (me *MainWindow) Events(ipc *IPC) {
 		runTaskOnCurrentPaths(
 			func(fes fileExtSup) bool { return fes.Image && fes.Strip },
 			func(p string) error { return stripImageMetadata(p, ow) },
+			"Remove Image Metadata",
 		)
 	})
 
@@ -431,6 +442,7 @@ func (me *MainWindow) Events(ipc *IPC) {
 		runTaskOnCurrentPaths(
 			func(fes fileExtSup) bool { return fes.Image && fes.Compress },
 			func(p string) error { return compressImageToTargetSize(p, tb, ow) },
+			"Compress Image Size",
 		)
 	})
 
@@ -439,6 +451,7 @@ func (me *MainWindow) Events(ipc *IPC) {
 		runTaskOnCurrentPaths(
 			func(fes fileExtSup) bool { return fes.Video && fes.Strip },
 			func(p string) error { return stripVideoMetadata(p, ow) },
+			"Remove Video Metadata",
 		)
 	})
 
@@ -451,6 +464,7 @@ func (me *MainWindow) Events(ipc *IPC) {
 		runTaskOnCurrentPaths(
 			func(fes fileExtSup) bool { return fes.Video && fes.Compress },
 			func(p string) error { return compressVideoToTargetSize(p, tb, q, ow) },
+			"Compress Video Size",
 		)
 	})
 }
