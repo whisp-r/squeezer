@@ -105,11 +105,13 @@ var videoSizePresets = sizePresets{
 	{"200 MB", 95 << 20},
 }
 
+const defaultTargetSizeVidIdx int = 3
+
 var imageSizePresets = sizePresets{
 	{"1 KB", 1 << 10},
 	{"5 KB", 5 << 10},
 	{"10 KB", 10 << 10},
-	{"15 KB", 10 << 10},
+	{"15 KB", 15 << 10},
 	{"25 KB", 25 << 10},
 	{"50 KB", 50 << 10},
 	{"100 KB", 100 << 10},
@@ -119,6 +121,8 @@ var imageSizePresets = sizePresets{
 	{"2 MB", 2 << 20},
 	{"5 MB", 5 << 20},
 }
+
+const defaultTargetSizeImgIdx int = 8
 
 // MAIN WINDOW
 
@@ -519,7 +523,7 @@ func NewMainWindow() *MainWindow {
 		Position(ui.Dpi(470, 360)).Width(100).
 		Layout(ui.LAY_HOLD_MOVE).
 		Texts(imageSizePresets.Labels()...).
-		Select(1))
+		Select(defaultTargetSizeImgIdx))
 
 	// Right column - video row
 	lblVideo := ui.NewStatic(wnd, ui.OptsStatic().
@@ -546,7 +550,7 @@ func NewMainWindow() *MainWindow {
 		Position(ui.Dpi(470, 395)).Width(100).
 		Layout(ui.LAY_HOLD_MOVE).
 		Texts(videoSizePresets.Labels()...).
-		Select(2))
+		Select(defaultTargetSizeVidIdx))
 
 	lblVideoQuality := ui.NewStatic(wnd, ui.OptsStatic().
 		Text("Quality:").

@@ -27,12 +27,12 @@ func installIfNeeded() error {
 	self = filepath.Clean(self)
 
 	installDir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Squeezer")
-	canonical := filepath.Join(installDir, "squeezer.exe")
+	installExe := filepath.Join(installDir, "squeezer.exe")
 
-	if strings.EqualFold(self, canonical) {
+	if strings.EqualFold(self, installExe) {
 		return nil // already running from install dir
 	}
-	if _, err := os.Stat(canonical); err == nil {
+	if _, err := os.Stat(installExe); err == nil {
 		return nil // already installed
 	}
 
@@ -41,12 +41,12 @@ func installIfNeeded() error {
 	}
 
 	// Atomic copy so a quick app close does not leave a half-written .exe
-	tmpExe := canonical + ".tmp"
+	tmpExe := installExe + ".tmp"
 	if err := copy.Copy(self, tmpExe); err != nil {
 		_ = os.Remove(tmpExe)
 		return err
 	}
-	if err := os.Rename(tmpExe, canonical); err != nil {
+	if err := os.Rename(tmpExe, installExe); err != nil {
 		_ = os.Remove(tmpExe)
 		return err
 	}
@@ -55,24 +55,9 @@ func installIfNeeded() error {
 		return err
 	}
 
-	key, _, err := registry.CreateKey(
-		registry.CURRENT_USER,
-		`Software\Microsoft\Windows\CurrentVersion\Uninstall\Squeezer`,
-		registry.SET_VALUE,
-	)
-	if err != nil {
+	if err := registerUninstallAppMenu(installDir, installExe); err != nil {
 		return err
 	}
-	defer key.Close()
-
-	_ = key.SetStringValue("DisplayName", "Squeezer")
-	_ = key.SetStringValue("DisplayVersion", "0.1.0")
-	_ = key.SetStringValue("Publisher", "whisp-r")
-	_ = key.SetStringValue("InstallLocation", installDir)
-	_ = key.SetStringValue("DisplayIcon", canonical)
-	_ = key.SetStringValue("UninstallString", `"`+canonical+`" --uninstall`)
-	_ = key.SetDWordValue("NoModify", 1)
-	_ = key.SetDWordValue("NoRepair", 1)
 
 	return nil
 }

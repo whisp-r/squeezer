@@ -52,3 +52,22 @@ func isContextMenuRegistered() bool {
 
 	return true
 }
+
+func registerUninstallAppMenu(installDir, installExe string) error {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Squeezer`, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer key.Close()
+
+	_ = key.SetStringValue("DisplayName", "Squeezer")
+	_ = key.SetStringValue("DisplayVersion", "0.1.0")
+	_ = key.SetStringValue("Publisher", "whisp-r")
+	_ = key.SetStringValue("InstallLocation", installDir)
+	_ = key.SetStringValue("DisplayIcon", installExe)
+	_ = key.SetStringValue("UninstallString", `"`+installExe+`" --uninstall`)
+	_ = key.SetDWordValue("NoModify", 1)
+	_ = key.SetDWordValue("NoRepair", 1)
+
+	return nil
+}

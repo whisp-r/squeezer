@@ -20,7 +20,7 @@ var (
 	uninstall = flag.Bool("uninstall", false, "Uninstall Squeezer")
 )
 
-func popupError(text string) {
+func popupInformation(text string) {
 	ui.NewMain(ui.OptsMain().
 		Title("Squeezer").
 		Size(ui.Dpi(1, 1)),
@@ -46,7 +46,11 @@ func main() {
 
 		if ipc.TryBecomePrimary() {
 			if !isDev() {
-				go installIfNeeded()
+				go func() {
+					if err := installIfNeeded(); err != nil {
+						popupInformation(err.Error())
+					}
+				}()
 			}
 
 			mainWindow := NewMainWindow()
@@ -57,7 +61,7 @@ func main() {
 			if len(args) > 0 {
 				ipc.Send(args)
 			} else {
-				popupError("Squeezer is already running")
+				popupInformation("Squeezer is already running")
 			}
 		}
 
