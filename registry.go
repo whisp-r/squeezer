@@ -16,12 +16,8 @@ func registerContextMenu() error {
 	}
 	defer key.Close()
 
-	if err := key.SetStringValue(``, `Open in Squeezer`); err != nil {
-		return err
-	}
-	if err := key.SetStringValue("MultiSelectModel", "Player"); err != nil {
-		return err
-	}
+	_ = key.SetStringValue(``, `Open in Squeezer`)
+	_ = key.SetStringValue("MultiSelectModel", "Player")
 
 	cmdKey, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\*\shell\Squeezer\command`, registry.SET_VALUE)
 	if err != nil {
@@ -32,9 +28,7 @@ func registerContextMenu() error {
 	exePath := filepath.Join(os.Getenv("LOCALAPPDATA"), "Squeezer", "squeezer.exe")
 	cmd := `"` + exePath + `" "%1"`
 
-	if err := cmdKey.SetStringValue("", cmd); err != nil {
-		return err
-	}
+	_ = cmdKey.SetStringValue("", cmd)
 
 	return nil
 }

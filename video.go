@@ -17,7 +17,15 @@ import (
 var passCounter atomic.Int64
 
 func getVideoDuration(ffprobe, path string) (float64, error) {
-	cmd := exec.Command(ffprobe, "-v", "quiet", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path)
+	args := []string{
+		"-v", "error",
+		"-select_streams", "v:0",
+		"-show_entries", "format=duration:stream=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		path,
+	}
+
+	cmd := exec.Command(ffprobe, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	out, err := cmd.Output()
 	if err != nil {
@@ -50,6 +58,9 @@ func stripVideoMetadata(path string, overwrite bool) error {
 		"-y",
 		"-fflags", "+bitexact",
 		"-i", path,
+		"-map", "0:v",
+		"-map", "0:a?",
+		"-map", "0:s?",
 		"-map_metadata", "-1",
 		"-map_chapters", "-1",
 		"-c", "copy",
@@ -99,8 +110,13 @@ func compressVideoToTargetSize(path string, targetBytes uint64, quality string, 
 		return errors.New("already under target size")
 	}
 
-	const audioKbps = 128
-	videoKbps := max(int(float64(targetBytes)*8/1000/duration)-audioKbps, 100)
+	// 5% headroom for container overhead so output never exceeds targetBytes
+	totalKbps := int(float64(targetBytes) * 8 * 0.95 / 1000 / duration)
+	audioKbps := 128
+	if totalKbps < 250 {
+		audioKbps = 64
+	}
+	videoKbps := max(totalKbps-audioKbps, 80)
 
 	var out string
 	if overwrite {
@@ -128,20 +144,21 @@ func compressVideoToTargetSize(path string, targetBytes uint64, quality string, 
 		preset = "medium"
 	case "High":
 		preset = "veryslow"
+	default:
+		preset = "medium"
 	}
 
 	common := []string{
 		"-y",
 		"-i", path,
-		"-vf", "scale=-2:1080",
+		"-vf", "scale=-2:'min(1080,ih)'",
 		"-c:v", "libx264",
 		"-pix_fmt", "yuv420p",
 		"-preset", preset,
 		"-b:v", fmt.Sprintf("%dk", videoKbps),
 	}
 
-	// Two-Pass logic
-
+	// Pass 1
 	pass1 := append(common, "-pass", "1", "-passlogfile", passlog, "-an", "-f", "null", "NUL")
 	cmd1 := exec.Command(ffmpeg, pass1...)
 	cmd1.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
