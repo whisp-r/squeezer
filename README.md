@@ -4,9 +4,9 @@ Windows desktop application that compresses videos to a selected file-size limit
 
 This application makes it trivial to target specific file size, and compress a video to the selected size (example: Compress a video to 9MB to send over discord quickly, due to discord's size limits on files)
 
-## Download
+# Download
 
-Check the release page.
+**Download the latest Windows executable from the [Releases page](https://github.com/whisp-r/squeezer/releases/tag/release)**.
 
 ## Goals
 
