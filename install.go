@@ -5,13 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/gen2brain/beeep"
-	"golang.org/x/sys/windows"
+	"github.com/otiai10/copy"
+	"github.com/rodrigocfd/windigo/co"
+	"github.com/rodrigocfd/windigo/win"
+	"github.com/rodrigocfd/windigo/x/winaut"
+
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -22,89 +24,96 @@ func installIfNeeded() error {
 	if err != nil {
 		return err
 	}
-	canonical := filepath.Join(os.Getenv("LOCALAPPDATA"), "Squeezer", "squeezer.exe")
+	self = filepath.Clean(self)
+
+	installDir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Squeezer")
+	canonical := filepath.Join(installDir, "squeezer.exe")
+
 	if strings.EqualFold(self, canonical) {
-		return nil // already there
+		return nil // already running from install dir
 	}
 	if _, err := os.Stat(canonical); err == nil {
-		return nil // already installed, don't overwrite
+		return nil // already installed
 	}
-	os.MkdirAll(filepath.Dir(canonical), 0755)
-	data, err := os.ReadFile(self)
-	if err != nil {
+
+	if err := os.MkdirAll(installDir, 0755); err != nil {
 		return err
 	}
-	os.WriteFile(canonical, data, 0755)
 
-	createStartMenuShortcut()
+	// Atomic copy so a quick app close does not leave a half-written .exe
+	tmpExe := canonical + ".tmp"
+	if err := copy.Copy(self, tmpExe); err != nil {
+		_ = os.Remove(tmpExe)
+		return err
+	}
+	if err := os.Rename(tmpExe, canonical); err != nil {
+		_ = os.Remove(tmpExe)
+		return err
+	}
 
-	key, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Squeezer`, registry.SET_VALUE)
+	if err := createStartMenuShortcut(); err != nil {
+		return err
+	}
+
+	key, _, err := registry.CreateKey(
+		registry.CURRENT_USER,
+		`Software\Microsoft\Windows\CurrentVersion\Uninstall\Squeezer`,
+		registry.SET_VALUE,
+	)
 	if err != nil {
 		return err
 	}
 	defer key.Close()
 
-	key.SetStringValue("DisplayName", "Squeezer")
-	key.SetStringValue("DisplayVersion", "0.1.0")
-	key.SetStringValue("DisplayIcon", canonical)
-	key.SetStringValue("UninstallString", `"`+canonical+`" --uninstall`)
-	key.SetDWordValue("NoModify", 1)
-	key.SetDWordValue("NoRepair", 1)
+	_ = key.SetStringValue("DisplayName", "Squeezer")
+	_ = key.SetStringValue("DisplayVersion", "0.1.0")
+	_ = key.SetStringValue("Publisher", "whisp-r")
+	_ = key.SetStringValue("InstallLocation", installDir)
+	_ = key.SetStringValue("DisplayIcon", canonical)
+	_ = key.SetStringValue("UninstallString", `"`+canonical+`" --uninstall`)
+	_ = key.SetDWordValue("NoModify", 1)
+	_ = key.SetDWordValue("NoRepair", 1)
 
 	return nil
 }
 
 func doUninstall() {
 	unregisterContextMenu()
-	os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Squeezer.lnk"))
-	registry.DeleteKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Squeezer`)
+
+	_ = os.Remove(filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", "Squeezer.lnk"))
+	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Squeezer`)
 
 	self, _ := os.Executable()
 	dir := filepath.Dir(self)
 
-	tmp := filepath.Join(os.TempDir(), fmt.Sprintf("squeezer-cleanup-%d.exe", time.Now().UnixNano()))
-	data, _ := os.ReadFile(self)
-	os.WriteFile(tmp, data, 0755)
+	// Kill any other running squeezer.exe + tools (excluding this PID)
+	kill := exec.Command("taskkill",
+		"/F", "/FI", fmt.Sprintf("PID ne %d", os.Getpid()),
+		"/IM", "squeezer.exe",
+		"/IM", "ffmpeg.exe",
+		"/IM", "ffprobe.exe",
+		"/IM", "exiftool.exe",
+		"/IM", "caesiumclt.exe")
+	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = kill.Run()
 
-	cmd := exec.Command(tmp, "--cleanup", self, dir, strconv.Itoa(os.Getpid()))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Start()
-
-	os.Exit(0)
-}
-
-func runCleanup(targetExe, targetDir, parentPIDStr string) {
-	script :=
-		`
-		Get-Process -Name squeezer -ErrorAction SilentlyContinue |
-		Stop-Process -Force;
-		Get-Process -Name ffmpeg,ffprobe,exiftool,caesiumclt -ErrorAction SilentlyContinue |
-		Where-Object { $_.Path -like "$env:LOCALAPPDATA\Squeezer\*" } |
-		Stop-Process -Force
-		`
-
-	cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Run()
-
-	pid, err := strconv.Atoi(parentPIDStr)
-	if err == nil {
-		if p, err := os.FindProcess(pid); err == nil {
-			p.Wait() // blocks until the parent process exits
-		}
+	// Wait for this process to exit, then delete the install folder
+	if strings.EqualFold(filepath.Base(dir), "Squeezer") {
+		script := fmt.Sprintf(
+			`Wait-Process -Id %d -ErrorAction SilentlyContinue;
+			Start-Sleep -Milliseconds 500;
+			Remove-Item -LiteralPath '%s' -Recurse -Force -ErrorAction SilentlyContinue`,
+			os.Getpid(),
+			strings.ReplaceAll(dir, "'", "''"),
+		)
+		cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		_ = cmd.Start()
 	}
 
-	os.Remove(targetExe)
-	os.RemoveAll(targetDir)
+	_ = beeep.Notify("Uninstalled successfully", "", notifIcon)
 
-	self, _ := os.Executable()
-	windows.MoveFileEx(
-		windows.StringToUTF16Ptr(self),
-		nil,
-		windows.MOVEFILE_DELAY_UNTIL_REBOOT,
-	)
-
-	beeep.Notify("Uninstalled successfully", "", notifIcon)
+	os.Exit(0)
 }
 
 func createStartMenuShortcut() error {
@@ -112,15 +121,45 @@ func createStartMenuShortcut() error {
 	dir := filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs")
 	lnk := filepath.Join(dir, "Squeezer.lnk")
 
-	script := fmt.Sprintf(
-		`$s = (New-Object -ComObject WScript.Shell).CreateShortcut('%s');`+
-			`$s.TargetPath = '%s';`+
-			`$s.IconLocation = '%s,0';`+
-			`$s.Save()`,
-		lnk, exe, exe,
-	)
+	// 1. Initialize COM (skip if your GUI thread already called CoInitializeEx)
+	if _, err := win.CoInitializeEx(
+		co.COINIT_APARTMENTTHREADED | co.COINIT_DISABLE_OLE1DDE,
+	); err != nil {
+		return err
+	}
+	defer win.CoUninitialize()
 
-	cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return cmd.Run()
+	rel := win.NewOleReleaser()
+	defer rel.Release()
+
+	// 2. Instantiate WScript.Shell
+	clsId, err := win.CLSIDFromProgID("WScript.Shell")
+	if err != nil {
+		return err
+	}
+
+	var shell *winaut.IDispatch
+	if err := win.CoCreateInstance(
+		rel, &clsId, nil, co.CLSCTX_INPROC_SERVER, &shell,
+	); err != nil {
+		return err
+	}
+
+	// 3. Create, configure, and save the shortcut
+	shortcut, err := shell.InvokeMethodAsIDispatch(rel, "CreateShortcut", lnk)
+	if err != nil {
+		return err
+	}
+
+	if _, err := shortcut.InvokePut(rel, "TargetPath", exe); err != nil {
+		return err
+	}
+	if _, err := shortcut.InvokePut(rel, "IconLocation", exe+",0"); err != nil {
+		return err
+	}
+	if _, err := shortcut.InvokeMethod(rel, "Save"); err != nil {
+		return err
+	}
+
+	return nil
 }

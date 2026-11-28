@@ -50,14 +50,11 @@ func unregisterContextMenu() error {
 }
 
 func isContextMenuRegistered() bool {
-	key, err := registry.OpenKey(
-		registry.CURRENT_USER,
-		`Software\Classes\*\shell\Squeezer`,
-		registry.QUERY_VALUE,
-	)
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Classes\*\shell\Squeezer`, registry.QUERY_VALUE)
 	if err != nil {
 		return false
 	}
 	defer key.Close()
+
 	return true
 }

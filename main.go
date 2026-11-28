@@ -18,8 +18,14 @@ import (
 
 var (
 	uninstall = flag.Bool("uninstall", false, "Uninstall Squeezer")
-	cleanup   = flag.Bool("cleanup", false, "Cleans up the process that called it (internal)")
 )
+
+func popupError(text string) {
+	ui.NewMain(ui.OptsMain().
+		Title("Squeezer").
+		Size(ui.Dpi(1, 1)),
+	).Hwnd().MessageBox(text, "Squeezer", co.MB_ICONINFORMATION)
+}
 
 func main() {
 	runtime.LockOSThread()
@@ -33,10 +39,6 @@ func main() {
 	switch {
 	case *uninstall:
 		doUninstall()
-		return
-
-	case *cleanup:
-		runCleanup(args[0], args[1], args[2])
 		return
 
 	default:
@@ -55,8 +57,7 @@ func main() {
 			if len(args) > 0 {
 				ipc.Send(args)
 			} else {
-				ui.NewMain(ui.OptsMain().Title("Squeezer").Size(ui.Dpi(1, 1))).Hwnd().
-					MessageBox("Squeezer is already running.", "Squeezer", co.MB_ICONINFORMATION)
+				popupError("Squeezer is already running")
 			}
 		}
 
