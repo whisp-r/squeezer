@@ -172,7 +172,7 @@ func (me *MainWindow) RefreshListView() {
 	}
 }
 
-func (me *MainWindow) Events() {
+func (me *MainWindow) Events(ipc *IPC) {
 	me.main.On().WmCreate(func(_ ui.WmCreate) int {
 		if isContextMenuRegistered() {
 			me.chkRegistry.SetCheck(true)
@@ -182,12 +182,21 @@ func (me *MainWindow) Events() {
 		for _, path := range flag.Args() {
 			me.AddPath(path)
 		}
+		me.RefreshListView()
 
 		// pre-warm cache
 		go getFFmpeg()
 		go getFFprobe()
 		go getExiftool()
 		go getCaesiumclt()
+
+		// listen ipc hook
+		go func() {
+			for path := range ipc.Incoming() {
+				me.AddPath(path)
+				me.RefreshListView()
+			}
+		}()
 
 		return 0
 	})
@@ -438,15 +447,6 @@ func (me *MainWindow) Events() {
 	})
 }
 
-func (me *MainWindow) StartIPCHook(ipc *IPC) {
-	go func() {
-		for path := range ipc.Incoming() {
-			me.AddPath(path)
-			me.main.UiThread(func() { me.RefreshListView() })
-		}
-	}()
-}
-
 func NewMainWindow() *MainWindow {
 	wnd := ui.NewMain(ui.OptsMain().
 		Title("Squeezer").
@@ -467,7 +467,7 @@ func NewMainWindow() *MainWindow {
 	var listSortCol int = -1
 	var listSortAsc bool = true
 
-	// Left column — file management
+	// left column, file management
 	btnAddFiles := ui.NewButton(wnd, ui.OptsButton().
 		Text("Add Files").
 		Position(ui.Dpi(10, 360)).Width(130).
@@ -490,7 +490,7 @@ func NewMainWindow() *MainWindow {
 		CtrlStyle(co.SS_ETCHEDVERT).
 		Layout(ui.LAY_HOLD_MOVE))
 
-	// Right column — image row
+	// right column, image row
 	lblImage := ui.NewStatic(wnd, ui.OptsStatic().
 		Text("Image").
 		Position(ui.Dpi(170, 366)).
@@ -517,7 +517,7 @@ func NewMainWindow() *MainWindow {
 		Texts(imageSizePresets.Labels()...).
 		Select(1))
 
-	// Right column — video row
+	// Right column - video row
 	lblVideo := ui.NewStatic(wnd, ui.OptsStatic().
 		Text("Video").
 		Position(ui.Dpi(170, 401)).

@@ -33,26 +33,23 @@ func main() {
 	switch {
 	case *uninstall:
 		doUninstall()
-		beeep.Notify("Uninstalled successfully", "", notifIcon)
 		return
 
 	case *cleanup:
-		if len(args) < 3 {
-			return
-		}
 		runCleanup(args[0], args[1], args[2])
 		return
 
 	default:
 		ipc := NewIPC()
-		mainWindow := NewMainWindow()
 
 		if ipc.TryBecomePrimary() {
 			if !isDev() {
 				go installIfNeeded()
 			}
-			mainWindow.Events()
-			mainWindow.StartIPCHook(ipc)
+
+			mainWindow := NewMainWindow()
+
+			mainWindow.Events(ipc)
 			mainWindow.main.RunAsMain()
 		} else {
 			if len(args) > 0 {

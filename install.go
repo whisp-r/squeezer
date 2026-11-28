@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gen2brain/beeep"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -102,6 +103,8 @@ func runCleanup(targetExe, targetDir, parentPIDStr string) {
 		nil,
 		windows.MOVEFILE_DELAY_UNTIL_REBOOT,
 	)
+
+	beeep.Notify("Uninstalled successfully", "", notifIcon)
 }
 
 func createStartMenuShortcut() error {
